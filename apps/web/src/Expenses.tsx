@@ -1,3 +1,4 @@
+import { HistoryPager, historyPage } from './HistoryPager.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { LifeStore } from './store.ts';
 import { expenseDecimal, expenseIcons, expenseNameKey, formatExpensePaise, parseExpensePaise } from './expense.ts';
@@ -25,14 +26,7 @@ export function Expenses({ store, sync }: { store: LifeStore; sync: ReturnType<t
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const reveal = useRef<string | null>(null);
-  useEffect(() => {
-    if (page !== 'history' || !reveal.current) return;
-    const card = document.getElementById('expense-' + reveal.current);
-    if (card) {
-      card.scrollIntoView({ block: 'nearest' });
-      reveal.current = null;
-    }
-  }, [page, records]);
+  const [position, setPosition] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -71,9 +65,21 @@ export function Expenses({ store, sync }: { store: LifeStore; sync: ReturnType<t
       a.metadata.id.localeCompare(b.metadata.id));
   const active = items.filter(item => !item.deleted);
   const period = active.filter(item => item.date.startsWith(month + '-'));
-  const visible = deleted ? items.filter(item => item.deleted) : period.filter(item =>
+  const matches = deleted ? items.filter(item => item.deleted) : period.filter(item =>
     expenseNameKey(item.name).includes(expenseNameKey(query)) && (!category || item.categoryId === category) &&
-    (!payment || item.paymentMethodId === payment)).slice(0, 10);
+    (!payment || item.paymentMethodId === payment));
+  const history = historyPage(matches, position, 20);
+  const visible = history.items;
+  useEffect(() => {
+    if (page !== 'history' || !reveal.current || busy) return;
+    const index = matches.findIndex(item => item.metadata.id === reveal.current);
+    if (index >= 0 && Math.floor(index / 20) !== history.index) {
+      setPosition(Math.floor(index / 20));
+      return;
+    }
+    document.getElementById('expense-' + reveal.current)?.scrollIntoView({ block: 'nearest' });
+    reveal.current = null;
+  }, [page, matches, history.index, busy]);
   const saveLabel = (label: ExpenseLabel, expected: string | null, done?: () => void) =>
     void write(() => store.saveExpense({ kind: 'label', value: label }, expected), done);
 
@@ -116,19 +122,23 @@ export function Expenses({ store, sync }: { store: LifeStore; sync: ReturnType<t
         <button onClick={() => navigate('analysis')}>View Spending Analysis</button>
         <button onClick={() => navigate('CATEGORY')}>Manage Categories</button>
         <button onClick={() => navigate('PAYMENT')}>Manage Payment Methods</button>
-        <button onClick={() => setDeleted(!deleted)}>{deleted ? 'Show History' : 'Recently Deleted'}</button>
+        <button onClick={() => { setDeleted(!deleted); setPosition(0); }}>{deleted ? 'Show History' : 'Recently Deleted'}</button>
       </div>
       {!deleted && <details>
         <summary>Filter Expenses</summary>
         <label>Month<input type="month" value={month} onChange={event => {
+          setPosition(0);
           if (event.currentTarget.value) setMonth(event.currentTarget.value);
         }} /></label>
-        <label>Search expense names<input value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
-        <LabelFilter title="Category filter" value={category} labels={labels.filter(label => label.kind === 'CATEGORY')} change={setCategory} />
-        <LabelFilter title="Payment method filter" value={payment} labels={labels.filter(label => label.kind === 'PAYMENT')} change={setPayment} />
+        <label>Search expense names<input value={query} onChange={event => { setPosition(0); setQuery(event.currentTarget.value); }} /></label>
+        <LabelFilter title="Category filter" value={category} labels={labels.filter(label => label.kind === 'CATEGORY')} change={value => { setPosition(0); setCategory(value); }} />
+        <LabelFilter title="Payment method filter" value={payment} labels={labels.filter(label => label.kind === 'PAYMENT')} change={value => { setPosition(0); setPayment(value); }} />
       </details>}
       {sync.error && <p role="alert">{sync.error}</p>}
       <h2>{deleted ? 'Recently Deleted' : 'Recent Expenses'}</h2>
+      {!deleted && (query.trim() || category || payment) && <p>{matches.length} matches · {
+        formatExpensePaise(matches.reduce((total, item) => total + BigInt(item.amountMinor), 0n))}</p>}
+      <HistoryPager page={history} change={setPosition} />
       {!visible.length && <p>{deleted ? 'No deleted expenses.' : 'No expenses match this period or filter.'}</p>}
       <div className="expense-history">
         {visible.map(item => {
@@ -161,9 +171,9 @@ export function Expenses({ store, sync }: { store: LifeStore; sync: ReturnType<t
           const value = build();
           await store.saveExpense({ kind: 'expense', value }, expected);
           setMonth(value.date.slice(0, 7));
-          setQuery('');
-          setCategory('');
-          setPayment('');
+          if (!expenseNameKey(value.name).includes(expenseNameKey(query))) setQuery('');
+          if (category !== value.categoryId) setCategory('');
+          if (payment !== value.paymentMethodId) setPayment('');
           setDeleted(false);
           reveal.current = value.metadata.id;
           setPage('history');

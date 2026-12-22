@@ -44,7 +44,12 @@ fun WorkoutScreen(
     var tab by rememberSaveable { mutableStateOf("Log") }
     var historyId by rememberSaveable { mutableStateOf<String?>(null) }
     var entryId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showAll by rememberSaveable { mutableStateOf(false) }
+    var historyPage by rememberSaveable { mutableIntStateOf(0) }
+    var progressId by rememberSaveable { mutableStateOf("") }
+    var progressQuery by rememberSaveable { mutableStateOf("") }
+    var progressPage by rememberSaveable(progressId) { mutableIntStateOf(0) }
+    var monthFilter by rememberSaveable { mutableStateOf("") }
+    var routineFilter by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val historyPosition = rememberLazyListState()
     val draftPosition = key(draft?.session?.metadata?.id) { rememberLazyListState() }
@@ -124,7 +129,7 @@ fun WorkoutScreen(
     }
 
     val sessions = data.sessions.sortedWith(compareByDescending<WorkoutSession> { it.date }
-        .thenByDescending { it.metadata.createdAt })
+        .thenByDescending { it.metadata.createdAt }.thenBy { it.metadata.id.toString() })
     val visible = sessions.filterNot { it.deleted }
     val selectedHistory = visible.find { it.metadata.id.toString() == historyId }
     val selectedEntry = selectedHistory?.entries?.find { it.metadata.id.toString() == entryId }
@@ -141,7 +146,7 @@ fun WorkoutScreen(
         item {
             Text("Workouts", style = MaterialTheme.typography.headlineMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("Log", "History", "Routines", "Exercises").forEach { section ->
+                listOf("Log", "History", "Exercise Progress", "Routines", "Exercises").forEach { section ->
                     FilterChip(tab == section, {
                         tab = section
                         historyId = null
@@ -283,6 +288,41 @@ fun WorkoutScreen(
                 }) { Text("Add workout") }
                 Text("Choose a saved routine to load its exercises.")
             }
+        } else if (tab == "Exercise Progress") {
+            val selected = names.keys.find { it.toString() == progressId }
+            if (selected == null) {
+                item {
+                    OutlinedTextField(progressQuery, { progressQuery = it }, label = { Text("Search exercises") })
+                }
+                val options = data.exercises.filter { it.name.contains(progressQuery.trim(), ignoreCase = true) }
+                    .sortedBy { it.name }
+                if (options.isEmpty()) item { Text("No matching exercises.") }
+                items(options) { exercise ->
+                    TextButton(onClick = { progressId = exercise.metadata.id.toString() }) { Text(exercise.name) }
+                }
+            } else {
+                val progress = HistoryPage(visible.filter { session ->
+                    session.entries.any { it.exerciseId == selected }
+                }, progressPage, 5)
+                item {
+                    TextButton(onClick = { progressId = "" }) { Text("Change exercise") }
+                    Text(names.getValue(selected), style = MaterialTheme.typography.titleLarge)
+                    HistoryPager(progress) { progressPage = it }
+                    if (progress.items.isEmpty()) Text("No sessions for this exercise yet.")
+                }
+                items(progress.items) { session ->
+                    OutlinedCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(session.title(), style = MaterialTheme.typography.titleMedium)
+                            session.entries.filter { it.exerciseId == selected }.forEach { entry ->
+                                entry.round?.let { Text("Round $it") }
+                                entry.sets.forEach { Text("Set ${it.number} · ${it.summary()}") }
+                                entry.remarks?.let { Text(it) }
+                            }
+                        }
+                    }
+                }
+            }
         } else if (tab == "History") {
             if (selectedHistory != null) {
                 item {
@@ -330,18 +370,26 @@ fun WorkoutScreen(
                         }
                     }) { Text("Export monthly PDF") }
                     reportStatus?.let { Text(it) }
-                    if (visible.isEmpty()) Text("No workouts yet.")
+                    OutlinedTextField(monthFilter, { monthFilter = it; historyPage = 0 },
+                        label = { Text("Month (YYYY-MM, blank for all)") }, singleLine = true)
+                    OutlinedTextField(routineFilter, { routineFilter = it; historyPage = 0 },
+                        label = { Text("Search routines") }, singleLine = true)
                 }
-                items(if (showAll) visible else visible.take(10), key = { it.metadata.id.toString() }) { session ->
+                val history = HistoryPage(visible.filter {
+                    it.date.toString().startsWith(monthFilter.trim()) &&
+                        (it.routineName ?: "Workout").contains(routineFilter.trim(), ignoreCase = true)
+                }, historyPage, 5)
+                item {
+                    HistoryPager(history) { historyPage = it }
+                    if (history.items.isEmpty()) Text(if (visible.isEmpty()) "No workouts yet." else "No matching workouts.")
+                }
+                items(history.items, key = { it.metadata.id.toString() }) { session ->
                     OutlinedCard(onClick = { historyId = session.metadata.id.toString() }, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(session.date.toString())
                             Text(session.routineName ?: "Workout")
                         }
                     }
-                }
-                if (visible.size > 10) item {
-                    TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show latest 10" else "Show all workouts") }
                 }
                 if (sessions.any { it.deleted }) {
                     item { TextButton(onClick = { deleted = !deleted }) { Text("Recently deleted") } }
