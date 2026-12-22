@@ -1,9 +1,11 @@
 # Phase 9C workouts and synchronization
 
-Workouts has four sections on Android and the PWA. Use **Log → Add workout**
+Workouts has five sections on Android and the PWA. Use **Log → Add workout**
 and select a saved routine to preload its exercises and planned sets. Tap an
-exercise to edit its sets. **History** shows the latest ten workouts by date and
-routine, with older workouts available through **Show all workouts**. Open a
+exercise to edit its sets. **History** shows five sessions per page, newest
+first. Filter by month or routine. **Exercise Progress** lets you search for
+an exercise and compare five sessions at a time across routines, including
+all rounds, sets and exercise remarks. Open a
 workout, then an exercise, to see its recorded sets. **Routines** and **Exercises**
 are the management screens. Archiving hides templates from future selection and
 preserves history. Portable backup schema 12 preserves archived routines.

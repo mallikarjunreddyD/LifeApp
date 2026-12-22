@@ -316,6 +316,14 @@ test('workout logbook drafts, deletion and PDF work offline', async ({ page, con
   await page.getByRole('button', { name: 'Save routine' }).click();
   await expect(page.getByRole('heading', { name: 'Push', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Log', exact: true }).click();
+  for (let day = 10; day <= 14; day++) {
+    await page.getByRole('button', { name: 'Add workout' }).click();
+    await page.getByLabel('Workout date').fill('2026-10-' + day);
+    await page.getByRole('combobox', { name: 'Routine', exact: true }).selectOption({ label: 'Push' });
+    await page.locator('summary').filter({ hasText: 'Bench Press' }).click();
+    await page.getByLabel('Repetitions').fill(String(day));
+    await page.getByRole('button', { name: 'Save workout' }).click();
+  }
   await page.getByRole('button', { name: 'Add workout' }).click();
   await page.getByLabel('Workout date').fill('2026-11-12');
   await page.getByRole('combobox', { name: 'Routine', exact: true }).selectOption({ label: 'Push' });
@@ -340,6 +348,21 @@ test('workout logbook drafts, deletion and PDF work offline', async ({ page, con
   await page.getByRole('button', { name: 'History', exact: true }).click();
   const card = page.getByRole('button', { name: /2026-11-12.*Push/ });
   await expect(card).toBeVisible();
+  await expect(page.locator('.workout-history-link')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.locator('.workout-history-link')).toHaveCount(1);
+  await expect(page.locator('.workout-history-link')).toContainText('2026-10-10');
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await page.getByRole('button', { name: 'Exercise Progress' }).click();
+  await page.getByLabel('Search exercises').fill('bench');
+  await page.getByRole('button', { name: 'Bench Press', exact: true }).click();
+  await expect(page.getByText('105.5 LB × 8 reps', { exact: true })).toBeVisible();
+  await expect(page.getByText('105.5 LB × 7 reps', { exact: true })).toBeVisible();
+  await expect(page.getByText('Try a slower descent')).toBeVisible();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Push · 2026-10-10' })).toBeVisible();
+  await expect(page.getByText('10 reps', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'History', exact: true }).click();
   await expect(page.getByText('105.5 LB × 8 reps', { exact: true })).toHaveCount(0);
   await card.click();
   await page.getByRole('button', { name: 'Bench Press', exact: true }).click();
@@ -525,7 +548,8 @@ test('expenses create labels, edit, delete and restore across offline reloads', 
   await expect(page.getByRole('heading', { name: 'Training shoes' })).toHaveCount(0);
 });
 
-test('expense history limits the newest results after applying filters', async ({ page }) => {
+test('expense history pages the selected month and resets after filtering', async ({ page }) => {
+  test.slow();
   await page.goto('/');
   await page.getByRole('button', { name: 'Expenses', exact: true }).click();
   async function record(name: string, date: string, category: string) {
@@ -543,14 +567,18 @@ test('expense history limits the newest results after applying filters', async (
   }
   await record('Previous month', '2026-10-31', 'Groceries');
   await record('Early grocery trip', '2026-11-01', 'Groceries');
-  for (let day = 2; day <= 11; day++) {
+  for (let day = 2; day <= 21; day++) {
     await record('Transport ' + day, '2026-11-' + String(day).padStart(2, '0'), 'Transport');
   }
   const cards = page.locator('.expense-card');
-  await expect(cards).toHaveCount(10);
-  await expect(cards.first()).toContainText('Transport 11');
+  await expect(cards).toHaveCount(20);
+  await expect(cards.first()).toContainText('Transport 21');
   await expect(cards.last()).toContainText('Transport 2');
-  await expect(page.locator('.expense-summary strong')).toHaveText('₹11.00');
+  await expect(page.locator('.expense-summary strong')).toHaveText('₹21.00');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText('Early grocery trip');
+  await expect(page.locator('.expense-summary strong')).toHaveText('₹21.00');
   await page.getByText('Filter Expenses', { exact: true }).click();
   await page.getByLabel('Category filter').selectOption({ label: 'Groceries' });
   await expect(cards).toHaveCount(1);

@@ -571,3 +571,19 @@ run in the hosted Android verification jobs. The bridge includes a manual unifie
 pass that downloads Expenses, Workouts and Habits while retaining a To-do conflict.
 Use the PR checks for the hosted execution result. Physical Xiaomi background
 scheduling, in-place APK update and production activation remain pending.
+
+## Expense and workout history
+
+The shared UI JVM test passed for complete pagination, empty results and
+removal of the last page. Android debug assembly, lint and instrumentation
+APK assembly passed with JDK 21 and SDK 37.0. No emulator or Xiaomi Pad 7
+run was performed. The new Android progress assertions remain unexecuted.
+
+Web type checking, lint and unit tests passed. Both disposable Chromium runs
+passed the 21-transaction monthly history check and the six-session workout
+and exercise progress check, including offline remarks and sets. These runs
+used an emulated phone viewport. The full suite passed 10 of 11 and then 9
+of 11. The lost-receipt test first saw Pending sync instead of Needs attention
+and then timed out during sign-in. The second run also timed out waiting for
+zero pending changes in the two-browser To-do test. Neither run established
+a clean full-suite result.

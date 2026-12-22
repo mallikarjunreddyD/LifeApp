@@ -90,6 +90,7 @@ fun ExpenseScreen(
         notice = null
         screen = value
     }
+    var page by rememberSaveable(month, query, category, payment, deleted) { mutableIntStateOf(0) }
     backHandler(screen != "history" && !busy) { navigate("history") }
     if (screen != "history") {
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -121,9 +122,9 @@ fun ExpenseScreen(
                             repository.saveExpense(expense, expected)
                             month = JournalMonth.from(expense.date).toString()
                             monthInput = month
-                            query = ""
-                            category = ""
-                            payment = ""
+                            if (!expense.name.contains(query.trim(), ignoreCase = true)) query = ""
+                            if (category != expense.categoryId.toString()) category = ""
+                            if (payment != expense.paymentMethodId.toString()) payment = ""
                             deleted = false
                             screen = "history"
                             revealId = expense.metadata.id.toString()
@@ -135,13 +136,21 @@ fun ExpenseScreen(
         return
     }
     val period = active.filter { it.date.toString().startsWith("$month-") }
-    val visible = if (deleted) data.expenses.filter { it.deleted }.sortedByDescending { it.date }
+    val matches = if (deleted) data.expenses.filter { it.deleted }.sortedByDescending { it.date }
     else period.filter { (query.isBlank() || it.name.contains(query.trim(), ignoreCase = true)) &&
         (category.isEmpty() || it.categoryId.toString() == category) &&
-        (payment.isEmpty() || it.paymentMethodId.toString() == payment) }.take(10)
+        (payment.isEmpty() || it.paymentMethodId.toString() == payment) }
+    val history = HistoryPage(matches, page, 20)
+    val visible = history.items
 
-    LaunchedEffect(revealId, visible) {
+    LaunchedEffect(revealId, matches, history.index) {
+        page = history.index
         val id = revealId ?: return@LaunchedEffect
+        val target = matches.indexOfFirst { it.metadata.id.toString() == id }
+        if (target >= 0 && target / 20 != history.index) {
+            page = target / 20
+            return@LaunchedEffect
+        }
         val index = visible.indexOfFirst { it.metadata.id.toString() == id }
         if (index >= 0) {
             historyPosition.scrollToItem(if (index == 0) 0 else index + 1)
@@ -188,6 +197,10 @@ fun ExpenseScreen(
                 LabelFilter("All payment methods", data.labels.filter { it.kind == ExpenseLabelKind.PAYMENT }, payment) { payment = it }
             }
             Text(if (deleted) "Recently Deleted" else "Recent Expenses", style = MaterialTheme.typography.titleLarge)
+            if (!deleted && (query.isNotBlank() || category.isNotEmpty() || payment.isNotEmpty())) {
+                Text("${matches.size} matches · ${formatExpensePaise(matches.sumOf { it.amountMinor })}")
+            }
+            HistoryPager(history) { page = it }
             if (visible.isEmpty()) Text(if (deleted) "No deleted expenses." else "No expenses match this period or filter.")
         }
         items(visible, key = { it.metadata.id.toString() }) { item ->

@@ -1,6 +1,7 @@
+import { HistoryPager, historyPage } from './HistoryPager.tsx';
 import type { WorkoutConflict } from './workoutSync.ts';
 import { useEffect, useRef, useState } from 'react';
-import { today } from './protocol.ts';
+import { instantKey, today } from './protocol.ts';
 import type { LifeStore } from './store.ts';
 import { WorkoutReport } from './WorkoutReport.tsx';
 import { blankSet, entryFor, revise, routineEntries, setSummary } from './workout.ts';
@@ -30,7 +31,12 @@ export function Workouts({ store, generation, syncStatus, conflicts, onSaved, on
   const [tab, setTab] = useState('Log');
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [entryId, setEntryId] = useState<string | null>(null);
-  const [showMore, setShowMore] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [month, setMonth] = useState('');
+  const [routineFilter, setRoutineFilter] = useState('');
+  const [progressId, setProgressId] = useState('');
+  const [progressQuery, setProgressQuery] = useState('');
+  const [progressPosition, setProgressPosition] = useState(0);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,12 +94,17 @@ export function Workouts({ store, generation, syncStatus, conflicts, onSaved, on
   const exercises = (records ?? []).flatMap(item => item.kind === 'exercise' ? [item.value] : [])
     .sort((a, b) => a.name.localeCompare(b.name));
   const sessions = (records ?? []).flatMap(item => item.kind === 'session' ? [item.value] : [])
-    .sort((a, b) => b.date.localeCompare(a.date) || b.metadata.createdAt.localeCompare(a.metadata.createdAt));
+    .sort((a, b) => b.date.localeCompare(a.date) || instantKey(b.metadata.createdAt).localeCompare(instantKey(a.metadata.createdAt)) ||
+      a.metadata.id.localeCompare(b.metadata.id));
   const routines = (records ?? []).flatMap(item => item.kind === 'routine' ? [item.value] : []);
   const available = exercises.filter(exercise => !exercise.archived);
   const names = new Map(exercises.map(exercise => [exercise.metadata.id, exercise.name]));
   const byId = (id: string) => names.get(id) ?? 'Exercise';
   const visible = sessions.filter(value => !value.deleted);
+  const history = historyPage(visible.filter(value => value.date.startsWith(month) &&
+    (value.routineName ?? 'Workout').toLowerCase().includes(routineFilter.trim().toLowerCase())), position, 5);
+  const progress = historyPage(visible.filter(value => value.entries.some(entry =>
+    entry.exerciseId === progressId)), progressPosition, 5);
   const selectedHistory = visible.find(value => value.metadata.id === historyId);
   const selectedEntry = selectedHistory?.entries.find(entry => entry.metadata.id === entryId);
   const session = draft?.session;
@@ -117,7 +128,7 @@ export function Workouts({ store, generation, syncStatus, conflicts, onSaved, on
     </div>
     {syncStatus && <p role="status">{syncStatus}</p>}
     <div className="workout-tabs" role="group" aria-label="Workout sections">
-      {['Log', 'History', 'Routines', 'Exercises'].map(section =>
+      {['Log', 'History', 'Exercise Progress', 'Routines', 'Exercises'].map(section =>
         <button key={section} aria-pressed={tab === section} onClick={() => selectTab(section)}>{section}</button>)}
     </div>
     {!!conflicts.length && <details><summary>Review workout copies</summary>
@@ -262,6 +273,27 @@ export function Workouts({ store, generation, syncStatus, conflicts, onSaved, on
     </form> : <>
 
       {tab === 'Log' && <p>Start a workout and choose a routine to load its exercises.</p>}
+      {tab === 'Exercise Progress' && (progressId ? <section>
+        <button onClick={() => setProgressId('')}>Change exercise</button>
+        <h2>{byId(progressId)}</h2>
+        <HistoryPager page={progress} change={setProgressPosition} />
+        {!progress.items.length && <p>No sessions for this exercise yet.</p>}
+        {progress.items.map(value => <article className="card" key={value.metadata.id}>
+          <h3>{title(value)}</h3>
+          {value.entries.filter(entry => entry.exerciseId === progressId).map(entry =>
+            <div key={entry.metadata.id}>
+              {entry.round !== null && <strong>Round {entry.round}</strong>}
+              <ol>{entry.sets.map(set => <li key={set.metadata.id}>{setSummary(set)}</li>)}</ol>
+              {entry.remarks && <p>{entry.remarks}</p>}
+            </div>)}
+        </article>)}
+      </section> : <section>
+        <label>Search exercises<input type="search" value={progressQuery}
+          onChange={event => setProgressQuery(event.currentTarget.value)} /></label>
+        {exercises.filter(item => item.name.toLowerCase().includes(progressQuery.trim().toLowerCase()))
+          .map(item => <button className="workout-history-link" key={item.metadata.id}
+            onClick={() => { setProgressId(item.metadata.id); setProgressPosition(0); }}>{item.name}</button>)}
+      </section>)}
       {tab === 'History' && (selectedHistory ? <section>
         <button onClick={() => selectedEntry ? setEntryId(null) : setHistoryId(null)}>{selectedEntry ? 'Back to exercises' : 'Back to history'}</button>
         <h2>{selectedEntry ? byId(selectedEntry.exerciseId) : title(selectedHistory)}</h2>
@@ -281,12 +313,16 @@ export function Workouts({ store, generation, syncStatus, conflicts, onSaved, on
         </>}
       </section> : <>
         <button type="button" onClick={() => setReportOpen(true)}>Export monthly PDF</button>
-        {!visible.length && <p>No workouts yet.</p>}
-        {(showMore ? visible : visible.slice(0, 10)).map(value => <button key={value.metadata.id}
+        <label>Month (blank for all)<input type="month" value={month}
+          onChange={event => { setMonth(event.currentTarget.value); setPosition(0); }} /></label>
+        <label>Search routines<input type="search" value={routineFilter}
+          onChange={event => { setRoutineFilter(event.currentTarget.value); setPosition(0); }} /></label>
+        <HistoryPager page={history} change={setPosition} />
+        {!history.items.length && <p>{visible.length ? 'No matching workouts.' : 'No workouts yet.'}</p>}
+        {history.items.map(value => <button key={value.metadata.id}
           className="workout-history-link" onClick={() => setHistoryId(value.metadata.id)}>
           <time dateTime={value.date}>{value.date}</time><span>{value.routineName ?? 'Workout'}</span>
         </button>)}
-        {visible.length > 10 && <button onClick={() => setShowMore(!showMore)}>{showMore ? 'Show latest 10' : 'Show all workouts'}</button>}
         {sessions.some(value => value.deleted) && <details><summary>Recently deleted</summary>
           {sessions.filter(value => value.deleted).map(value => <article key={value.metadata.id}>{title(value)}
             <button disabled={busy} onClick={() => void write(() => store.setWorkoutDeleted(value.metadata.id, false))}>Restore workout</button>
